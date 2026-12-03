@@ -35,9 +35,17 @@ def is_document_authorized(doc: DocumentRecord, ctx: AccessContext) -> bool:
 
 
 def _latest_version_per_doc(docs: list[DocumentRecord]) -> dict[str, DocumentRecord]:
-    """Keep the highest version seen per doc_id."""
+    """Keep the highest version per doc_id and reject duplicate (doc_id, version) entries."""
+    seen_versions: set[tuple[str, int]] = set()
     latest: dict[str, DocumentRecord] = {}
     for doc in docs:
+        key = (doc.doc_id, doc.version)
+        if key in seen_versions:
+            raise ValueError(
+                f"Duplicate document version found for doc_id={doc.doc_id!r}, version={doc.version}"
+            )
+        seen_versions.add(key)
+
         current = latest.get(doc.doc_id)
         if current is None or doc.version > current.version:
             latest[doc.doc_id] = doc
@@ -51,7 +59,7 @@ def retrieve_authorized_fresh_docs(
     policy: FreshnessPolicy,
     top_k: int = 5,
 ) -> RetrievalResponse:
-    """Filter unauthorized, deleted, or stale records before scoring and ranking."""
+    """Filter unauthorized, deleted, future-dated, or stale records before scoring and ranking."""
     _require_non_blank(query, "query")
     if top_k < 1:
         raise ValueError("top_k must be at least 1")
@@ -74,7 +82,11 @@ def retrieve_authorized_fresh_docs(
             stale_or_deleted_count += 1
             continue
 
-        age_seconds = max(0, policy.as_of_epoch_s - doc.updated_at_epoch_s)
+        if doc.updated_at_epoch_s > policy.as_of_epoch_s:
+            stale_or_deleted_count += 1
+            continue
+
+        age_seconds = policy.as_of_epoch_s - doc.updated_at_epoch_s
         if age_seconds > policy.max_age_seconds:
             stale_or_deleted_count += 1
             continue
