@@ -59,16 +59,17 @@ def retrieve_authorized_fresh_docs(
     policy: FreshnessPolicy,
     top_k: int = 5,
 ) -> RetrievalResponse:
-    """Filter unauthorized, deleted, future-dated, or stale records before scoring and ranking."""
+    """Validate versions, then filter unauthorized, deleted, future, or stale records."""
     _require_non_blank(query, "query")
     if top_k < 1:
         raise ValueError("top_k must be at least 1")
 
+    latest_docs = _latest_version_per_doc(documents)
+
     q_toks = _tokens(query)
-    if not q_toks or not documents:
+    if not q_toks or not latest_docs:
         return RetrievalResponse(results=[], denied_count=0, stale_or_deleted_count=0)
 
-    latest_docs = _latest_version_per_doc(documents)
     denied_count = 0
     stale_or_deleted_count = 0
     scored: list[RetrievalResult] = []
